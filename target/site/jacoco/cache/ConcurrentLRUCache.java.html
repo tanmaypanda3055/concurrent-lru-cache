@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConcurrentLRUCache.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ConcurrentLRUCache</a> &gt; <a href="index.source.html" class="el_package">cache</a> &gt; <span class="el_source">ConcurrentLRUCache.java</span></div><h1>ConcurrentLRUCache.java</h1><pre class="source lang-java linenums">package cache;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public final class ConcurrentLRUCache&lt;K, V&gt; implements AutoCloseable {
+<span class="fc" id="L15">    private static final Logger LOGGER = LoggerFactory.getLogger(ConcurrentLRUCache.class);</span>
+<span class="fc" id="L16">    private static final Duration DEFAULT_CLEANUP_INTERVAL = Duration.ofMinutes(1);</span>
+
+    private final int capacity;
+    private final ConcurrentHashMap&lt;K, CacheNode&lt;K, V&gt;&gt; entries;
+    private final DoublyLinkedList&lt;K, V&gt; recency;
+    private final ReentrantReadWriteLock lock;
+    private final AtomicLong hits;
+    private final AtomicLong misses;
+    private final AtomicLong evictions;
+    private final AtomicLong expiredRemovals;
+    private final AtomicLong requests;
+    private final ExpirationManager&lt;K, V&gt; expirationManager;
+
+    public ConcurrentLRUCache(int capacity) {
+<span class="fc" id="L30">        this(capacity, DEFAULT_CLEANUP_INTERVAL);</span>
+<span class="fc" id="L31">    }</span>
+
+<span class="fc" id="L33">    public ConcurrentLRUCache(int capacity, Duration cleanupInterval) {</span>
+<span class="fc bfc" id="L34" title="All 2 branches covered.">        if (capacity &lt;= 0) {</span>
+<span class="fc" id="L35">            throw new IllegalArgumentException(&quot;capacity must be positive&quot;);</span>
+        }
+<span class="fc" id="L37">        this.capacity = capacity;</span>
+<span class="fc" id="L38">        this.entries = new ConcurrentHashMap&lt;&gt;(capacity);</span>
+<span class="fc" id="L39">        this.recency = new DoublyLinkedList&lt;&gt;();</span>
+<span class="fc" id="L40">        this.lock = new ReentrantReadWriteLock();</span>
+<span class="fc" id="L41">        this.hits = new AtomicLong();</span>
+<span class="fc" id="L42">        this.misses = new AtomicLong();</span>
+<span class="fc" id="L43">        this.evictions = new AtomicLong();</span>
+<span class="fc" id="L44">        this.expiredRemovals = new AtomicLong();</span>
+<span class="fc" id="L45">        this.requests = new AtomicLong();</span>
+<span class="fc" id="L46">        this.expirationManager =</span>
+                new ExpirationManager&lt;&gt;(cleanupInterval, this::removeExpiredEntries);
+<span class="fc" id="L48">    }</span>
+
+    public void put(K key, V value) {
+<span class="fc" id="L51">        put(key, value, null);</span>
+<span class="fc" id="L52">    }</span>
+
+    public void put(K key, V value, Duration ttl) {
+<span class="fc" id="L55">        Objects.requireNonNull(key, &quot;key&quot;);</span>
+<span class="fc" id="L56">        Objects.requireNonNull(value, &quot;value&quot;);</span>
+<span class="fc" id="L57">        validateTtl(ttl);</span>
+
+<span class="fc" id="L59">        lock.writeLock().lock();</span>
+        try {
+<span class="fc" id="L61">            CacheNode&lt;K, V&gt; existing = entries.get(key);</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">            if (existing != null) {</span>
+<span class="fc" id="L63">                existing.update(value, ttl);</span>
+<span class="fc" id="L64">                recency.moveToFront(existing);</span>
+<span class="fc" id="L65">                return;</span>
+            }
+
+<span class="fc" id="L68">            CacheNode&lt;K, V&gt; node = new CacheNode&lt;&gt;(key, value, ttl);</span>
+<span class="fc" id="L69">            entries.put(key, node);</span>
+<span class="fc" id="L70">            recency.addToFront(node);</span>
+<span class="fc" id="L71">            evictOverflow();</span>
+        } finally {
+<span class="fc" id="L73">            lock.writeLock().unlock();</span>
+        }
+<span class="fc" id="L75">    }</span>
+
+    public Optional&lt;V&gt; get(K key) {
+<span class="fc" id="L78">        Objects.requireNonNull(key, &quot;key&quot;);</span>
+<span class="fc" id="L79">        requests.incrementAndGet();</span>
+
+<span class="fc" id="L81">        lock.writeLock().lock();</span>
+        try {
+<span class="fc" id="L83">            CacheNode&lt;K, V&gt; node = entries.get(key);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (node == null) {</span>
+<span class="fc" id="L85">                misses.incrementAndGet();</span>
+<span class="fc" id="L86">                return Optional.empty();</span>
+            }
+
+<span class="fc bfc" id="L89" title="All 2 branches covered.">            if (node.isExpired(System.nanoTime())) {</span>
+<span class="fc" id="L90">                removeNode(node);</span>
+<span class="fc" id="L91">                expiredRemovals.incrementAndGet();</span>
+<span class="fc" id="L92">                misses.incrementAndGet();</span>
+<span class="fc" id="L93">                return Optional.empty();</span>
+            }
+
+            // Recency is mutated on reads, so get takes the write lock.
+<span class="fc" id="L97">            recency.moveToFront(node);</span>
+<span class="fc" id="L98">            hits.incrementAndGet();</span>
+<span class="fc" id="L99">            return Optional.of(node.value);</span>
+        } finally {
+<span class="fc" id="L101">            lock.writeLock().unlock();</span>
+        }
+    }
+
+    public V remove(K key) {
+<span class="fc" id="L106">        Objects.requireNonNull(key, &quot;key&quot;);</span>
+<span class="fc" id="L107">        lock.writeLock().lock();</span>
+        try {
+<span class="fc" id="L109">            CacheNode&lt;K, V&gt; node = entries.get(key);</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (node == null) {</span>
+<span class="fc" id="L111">                return null;</span>
+            }
+<span class="fc" id="L113">            removeNode(node);</span>
+<span class="fc" id="L114">            return node.value;</span>
+        } finally {
+<span class="fc" id="L116">            lock.writeLock().unlock();</span>
+        }
+    }
+
+    public boolean containsKey(K key) {
+<span class="fc" id="L121">        Objects.requireNonNull(key, &quot;key&quot;);</span>
+<span class="fc" id="L122">        lock.readLock().lock();</span>
+        try {
+<span class="fc" id="L124">            CacheNode&lt;K, V&gt; node = entries.get(key);</span>
+<span class="pc bpc" id="L125" title="1 of 4 branches missed.">            return node != null &amp;&amp; !node.isExpired(System.nanoTime());</span>
+        } finally {
+<span class="fc" id="L127">            lock.readLock().unlock();</span>
+        }
+    }
+
+    public int size() {
+<span class="fc" id="L132">        lock.readLock().lock();</span>
+        try {
+<span class="fc" id="L134">            return entries.size();</span>
+        } finally {
+<span class="fc" id="L136">            lock.readLock().unlock();</span>
+        }
+    }
+
+    public void clear() {
+<span class="fc" id="L141">        lock.writeLock().lock();</span>
+        try {
+<span class="fc" id="L143">            entries.clear();</span>
+<span class="fc" id="L144">            recency.clear();</span>
+        } finally {
+<span class="fc" id="L146">            lock.writeLock().unlock();</span>
+        }
+<span class="fc" id="L148">    }</span>
+
+    public void shutdown() {
+<span class="fc" id="L151">        expirationManager.shutdown();</span>
+<span class="fc" id="L152">    }</span>
+
+    public long getHitCount() {
+<span class="fc" id="L155">        return hits.get();</span>
+    }
+
+    public long getMissCount() {
+<span class="fc" id="L159">        return misses.get();</span>
+    }
+
+    public long getEvictionCount() {
+<span class="fc" id="L163">        return evictions.get();</span>
+    }
+
+    public long getTotalRequests() {
+<span class="fc" id="L167">        return requests.get();</span>
+    }
+
+    public double getHitRate() {
+<span class="fc" id="L171">        long total = requests.get();</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        return total == 0 ? 0.0 : (double) hits.get() / total;</span>
+    }
+
+    public CacheStats getStats() {
+<span class="fc" id="L176">        return new CacheStats(</span>
+<span class="fc" id="L177">                hits.get(),</span>
+<span class="fc" id="L178">                misses.get(),</span>
+<span class="fc" id="L179">                evictions.get(),</span>
+<span class="fc" id="L180">                expiredRemovals.get(),</span>
+<span class="fc" id="L181">                requests.get(),</span>
+<span class="fc" id="L182">                getHitRate());</span>
+    }
+
+    @Override
+    public void close() {
+<span class="fc" id="L187">        shutdown();</span>
+<span class="fc" id="L188">    }</span>
+
+    void removeExpiredEntries() {
+<span class="fc" id="L191">        lock.writeLock().lock();</span>
+        try {
+<span class="fc" id="L193">            long now = System.nanoTime();</span>
+<span class="fc" id="L194">            List&lt;CacheNode&lt;K, V&gt;&gt; expired = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">            for (CacheNode&lt;K, V&gt; node : entries.values()) {</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">                if (node.isExpired(now)) {</span>
+<span class="fc" id="L197">                    expired.add(node);</span>
+                }
+<span class="fc" id="L199">            }</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            for (CacheNode&lt;K, V&gt; node : expired) {</span>
+<span class="pc bpc" id="L201" title="1 of 2 branches missed.">                if (entries.get(node.key) == node) {</span>
+<span class="fc" id="L202">                    removeNode(node);</span>
+<span class="fc" id="L203">                    expiredRemovals.incrementAndGet();</span>
+                }
+<span class="fc" id="L205">            }</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (!expired.isEmpty()) {</span>
+<span class="fc" id="L207">                LOGGER.debug(&quot;Removed {} expired cache entries&quot;, expired.size());</span>
+            }
+        } finally {
+<span class="fc" id="L210">            lock.writeLock().unlock();</span>
+        }
+<span class="fc" id="L212">    }</span>
+
+    private void evictOverflow() {
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        while (entries.size() &gt; capacity) {</span>
+<span class="fc" id="L216">            CacheNode&lt;K, V&gt; tail = recency.removeTail();</span>
+<span class="pc bpc" id="L217" title="1 of 2 branches missed.">            if (tail == null) {</span>
+<span class="nc" id="L218">                return;</span>
+            }
+<span class="fc" id="L220">            entries.remove(tail.key, tail);</span>
+<span class="fc" id="L221">            evictions.incrementAndGet();</span>
+<span class="fc" id="L222">        }</span>
+<span class="fc" id="L223">    }</span>
+
+    private void removeNode(CacheNode&lt;K, V&gt; node) {
+<span class="fc" id="L226">        entries.remove(node.key, node);</span>
+<span class="fc" id="L227">        recency.remove(node);</span>
+<span class="fc" id="L228">    }</span>
+
+    private void validateTtl(Duration ttl) {
+<span class="pc bpc" id="L231" title="1 of 6 branches missed.">        if (ttl != null &amp;&amp; (ttl.isZero() || ttl.isNegative())) {</span>
+<span class="fc" id="L232">            throw new IllegalArgumentException(&quot;ttl must be positive&quot;);</span>
+        }
+<span class="fc" id="L234">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DoublyLinkedList.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ConcurrentLRUCache</a> &gt; <a href="index.source.html" class="el_package">cache</a> &gt; <span class="el_source">DoublyLinkedList.java</span></div><h1>DoublyLinkedList.java</h1><pre class="source lang-java linenums">package cache;
+
+<span class="fc" id="L3">final class DoublyLinkedList&lt;K, V&gt; {</span>
+    private CacheNode&lt;K, V&gt; head;
+    private CacheNode&lt;K, V&gt; tail;
+
+    void addToFront(CacheNode&lt;K, V&gt; node) {
+<span class="fc" id="L8">        node.previous = null;</span>
+<span class="fc" id="L9">        node.next = head;</span>
+<span class="fc bfc" id="L10" title="All 2 branches covered.">        if (head != null) {</span>
+<span class="fc" id="L11">            head.previous = node;</span>
+        }
+<span class="fc" id="L13">        head = node;</span>
+<span class="fc bfc" id="L14" title="All 2 branches covered.">        if (tail == null) {</span>
+<span class="fc" id="L15">            tail = node;</span>
+        }
+<span class="fc" id="L17">    }</span>
+
+    void moveToFront(CacheNode&lt;K, V&gt; node) {
+<span class="fc bfc" id="L20" title="All 2 branches covered.">        if (node == head) {</span>
+<span class="fc" id="L21">            return;</span>
+        }
+<span class="fc" id="L23">        remove(node);</span>
+<span class="fc" id="L24">        addToFront(node);</span>
+<span class="fc" id="L25">    }</span>
+
+    void remove(CacheNode&lt;K, V&gt; node) {
+<span class="fc" id="L28">        CacheNode&lt;K, V&gt; previous = node.previous;</span>
+<span class="fc" id="L29">        CacheNode&lt;K, V&gt; next = node.next;</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">        if (previous != null) {</span>
+<span class="fc" id="L31">            previous.next = next;</span>
+        } else {
+<span class="fc" id="L33">            head = next;</span>
+        }
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (next != null) {</span>
+<span class="fc" id="L36">            next.previous = previous;</span>
+        } else {
+<span class="fc" id="L38">            tail = previous;</span>
+        }
+<span class="fc" id="L40">        node.previous = null;</span>
+<span class="fc" id="L41">        node.next = null;</span>
+<span class="fc" id="L42">    }</span>
+
+    CacheNode&lt;K, V&gt; removeTail() {
+<span class="fc" id="L45">        CacheNode&lt;K, V&gt; currentTail = tail;</span>
+<span class="pc bpc" id="L46" title="1 of 2 branches missed.">        if (currentTail != null) {</span>
+<span class="fc" id="L47">            remove(currentTail);</span>
+        }
+<span class="fc" id="L49">        return currentTail;</span>
+    }
+
+    void clear() {
+<span class="fc" id="L53">        CacheNode&lt;K, V&gt; current = head;</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        while (current != null) {</span>
+<span class="fc" id="L55">            CacheNode&lt;K, V&gt; next = current.next;</span>
+<span class="fc" id="L56">            current.previous = null;</span>
+<span class="fc" id="L57">            current.next = null;</span>
+<span class="fc" id="L58">            current = next;</span>
+<span class="fc" id="L59">        }</span>
+<span class="fc" id="L60">        head = null;</span>
+<span class="fc" id="L61">        tail = null;</span>
+<span class="fc" id="L62">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

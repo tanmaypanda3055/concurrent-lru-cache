@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ExpirationManager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ConcurrentLRUCache</a> &gt; <a href="index.source.html" class="el_package">cache</a> &gt; <span class="el_source">ExpirationManager.java</span></div><h1>ExpirationManager.java</h1><pre class="source lang-java linenums">package cache;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class ExpirationManager&lt;K, V&gt; implements AutoCloseable {
+<span class="fc" id="L11">    private static final AtomicInteger THREAD_COUNTER = new AtomicInteger();</span>
+
+    private final ScheduledExecutorService executor;
+
+<span class="fc" id="L15">    ExpirationManager(Duration cleanupInterval, Runnable cleanupTask) {</span>
+<span class="fc" id="L16">        Objects.requireNonNull(cleanupInterval, &quot;cleanupInterval&quot;);</span>
+<span class="fc" id="L17">        Objects.requireNonNull(cleanupTask, &quot;cleanupTask&quot;);</span>
+<span class="pc bpc" id="L18" title="1 of 4 branches missed.">        if (cleanupInterval.isZero() || cleanupInterval.isNegative()) {</span>
+<span class="fc" id="L19">            throw new IllegalArgumentException(&quot;cleanupInterval must be positive&quot;);</span>
+        }
+
+<span class="fc" id="L22">        executor =</span>
+<span class="fc" id="L23">                Executors.newSingleThreadScheduledExecutor(</span>
+                        task -&gt; {
+<span class="fc" id="L25">                            Thread thread =</span>
+                                    new Thread(
+                                            task,
+<span class="fc" id="L28">                                            &quot;cache-expiration-&quot; + THREAD_COUNTER.incrementAndGet());</span>
+<span class="fc" id="L29">                            thread.setDaemon(true);</span>
+<span class="fc" id="L30">                            return thread;</span>
+                        });
+<span class="fc" id="L32">        long intervalNanos = cleanupInterval.toNanos();</span>
+<span class="fc" id="L33">        executor.scheduleWithFixedDelay(</span>
+                cleanupTask, intervalNanos, intervalNanos, TimeUnit.NANOSECONDS);
+<span class="fc" id="L35">    }</span>
+
+    public void shutdown() {
+<span class="fc" id="L38">        executor.shutdownNow();</span>
+<span class="fc" id="L39">    }</span>
+
+    @Override
+    public void close() {
+<span class="nc" id="L43">        shutdown();</span>
+<span class="nc" id="L44">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>
